@@ -1,5 +1,4 @@
 #!/bin/sh
 set -e
-
-# Clean previous build artifacts but keep our config/ customizations.
-lb clean --binary || true
+lb clean noauto "${@}"
+rm -f config/binary config/bootstrap config/chroot config/common config/source
