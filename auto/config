@@ -4,6 +4,7 @@ set -e
 lb config noauto \
   --mode debian \
   --distribution trixie \
+  --init systemd \
   --debian-installer none \
   --archive-areas "main contrib non-free non-free-firmware" \
   --architectures amd64 \
