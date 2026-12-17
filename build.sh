@@ -15,6 +15,7 @@ if [[ "${EUID}" -ne 0 ]]; then
 fi
 
 export DEBIAN_FRONTEND=noninteractive
+export PATH="/usr/local/bin:$PATH"
 
 apt-get update
 apt-get install -y --no-install-recommends \
@@ -40,6 +41,38 @@ find config/hooks -type f -name '*.binary' -exec chmod +x {} \; || true
 
 # Clean previous binary build artifacts (keeps config/ customizations)
 lb clean --binary || true
+
+# Workaround for Debian trixie mirror returning 404 on Contents-amd64.gz during lb_chroot_linux-image
+mkdir -p /usr/local/bin
+cat <<'EOF' > /usr/local/bin/wget
+#!/usr/bin/env bash
+out=""
+url=""
+args=()
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "-O" ]]; then
+    out="$arg"
+  elif [[ "$arg" == http://* || "$arg" == https://* ]]; then
+    url="$arg"
+  fi
+  args+=("$arg")
+  prev="$arg"
+done
+
+if /usr/bin/wget "${args[@]}"; then
+  exit 0
+fi
+
+if [[ "$url" == *"Contents-amd64.gz"* && -n "$out" ]]; then
+  echo "Warning: $url returned error, supplying empty gzip placeholder for $out" >&2
+  : | gzip -c > "$out"
+  exit 0
+fi
+
+exit 1
+EOF
+chmod +x /usr/local/bin/wget
 
 # Build
 lb config
