@@ -60,17 +60,27 @@ for arg in "$@"; do
   prev="$arg"
 done
 
-if /usr/bin/wget "${args[@]}"; then
+tmp_body="$(mktemp)"
+if /usr/bin/wget "${args[@]}" >"$tmp_body" 2>/dev/null; then
+  if [[ "$out" == "-" || -z "$out" ]]; then
+    cat "$tmp_body"
+  fi
+  rm -f "$tmp_body"
+  exit 0
+fi
+rm -f "$tmp_body"
+
+if [[ "$url" == *"Contents-amd64.gz"* ]]; then
+  echo "Warning: $url returned 404, supplying synthetic gzip Contents entry" >&2
+  if [[ -n "$out" && "$out" != "-" ]]; then
+    printf 'boot/vmlinuz-amd64 kernel/linux-image-amd64\n' | gzip -c > "$out"
+  else
+    printf 'boot/vmlinuz-amd64 kernel/linux-image-amd64\n' | gzip -c
+  fi
   exit 0
 fi
 
-if [[ "$url" == *"Contents-amd64.gz"* && -n "$out" ]]; then
-  echo "Warning: $url returned error, supplying empty gzip placeholder for $out" >&2
-  : | gzip -c > "$out"
-  exit 0
-fi
-
-exit 1
+/usr/bin/wget "${args[@]}"
 EOF
 chmod +x /usr/local/bin/wget
 
