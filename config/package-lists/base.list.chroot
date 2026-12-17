@@ -63,7 +63,8 @@ shared-mime-info
 gvfs
 gvfs-backends
 udisks2
-policykit-1
+polkitd
+pkexec
 dunst
 libnotify-bin
 
