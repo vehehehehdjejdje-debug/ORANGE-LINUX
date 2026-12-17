@@ -1,1 +1,28 @@
+name: Build ORANGE LINUX ISO
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools
+
+      - name: Build ORANGE LINUX ISO
+        run: |
+          chmod +x build.sh auto/* || true
+          sudo bash ./build.sh
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orange-linux-iso
+          path: "*.iso"
 
