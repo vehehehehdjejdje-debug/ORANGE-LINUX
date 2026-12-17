@@ -7,6 +7,8 @@ lb config noauto \
   --debian-installer none \
   --archive-areas "main contrib non-free non-free-firmware" \
   --architectures amd64 \
+  --linux-flavours amd64 \
+  --linux-packages linux-image-amd64 \
   --binary-images iso-hybrid \
   --bootappend-live "boot=live components hostname=orange username=liveuser user-fullname=Orange\ Live locales=en_US.UTF-8 keyboard-layouts=us timezone=UTC quiet splash noeject" \
   --memtest none \
