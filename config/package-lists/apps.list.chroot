@@ -1,0 +1,15 @@
+# Flatpak support (Sober/Roblox path) and portals
+flatpak
+xdg-desktop-portal
+xdg-desktop-portal-gtk
+
+# Python + GTK for Orange Control Center
+python3
+python3-gi
+python3-psutil
+gir1.2-gtk-3.0
+gir1.2-glib-2.0
+gir1.2-notify-0.7
+
+# Polkit auth agent helper / pkexec
+pkexec

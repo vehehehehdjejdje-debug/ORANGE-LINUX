@@ -1,0 +1,27 @@
+#!/bin/sh
+set -e
+
+lb config noauto \
+  --mode debian \
+  --distribution trixie \
+  --debian-installer none \
+  --archive-areas "main contrib non-free non-free-firmware" \
+  --architectures amd64 \
+  --binary-images iso-hybrid \
+  --bootloaders "syslinux,grub-efi" \
+  --bootappend-live "boot=live components hostname=orange username=liveuser user-fullname=Orange\ Live locales=en_US.UTF-8 keyboard-layouts=us timezone=UTC quiet splash noeject" \
+  --bootappend-live-failsafe "boot=live components memtest noapic noapm nodma nomce nosmp nosplash vga=788" \
+  --memtest none \
+  --checksums sha256 \
+  --iso-application "ORANGE LINUX" \
+  --iso-publisher "ORANGE LINUX Project" \
+  --iso-volume "ORANGE_LINUX" \
+  --image-name "orange-linux-amd64" \
+  --apt-recommends false \
+  --apt-indices false \
+  --firmware-chroot true \
+  --firmware-binary true \
+  --security true \
+  --updates true \
+  --cache true \
+  "${@}"

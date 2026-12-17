@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Small helper to print recommended browser flags / setup hints (no auto-changing user profiles)
+cat <<'EOF'
+ORANGE LINUX - Web/Gaming Browser Tips (Firefox ESR)
+
+Recommended manual checks:
+1. Enable hardware acceleration in Firefox settings (if stable on your GPU/driver).
+2. Keep extensions minimal (uBlock Origin only if needed; avoid heavy extension stacks).
+3. For YouTube on weak hardware:
+   - Prefer 720p
+   - Avoid too many background tabs
+4. For WebGL/WebAssembly games:
+   - Close other apps
+   - Use Balanced or Web mode in Orange Control Center
+
+Optional Firefox about:config checks (only if you know what they do):
+- gfx.webrender.all (may help on some Intel GPUs, but test stability)
+- media.ffmpeg.vaapi.enabled (for VA-API setups; test on your hardware)
+
+No automatic profile tweaks are applied by ORANGE LINUX to avoid breaking browser stability.
+EOF

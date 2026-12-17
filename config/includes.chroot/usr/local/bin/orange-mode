@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ORANGE LINUX mode switcher
+# Usage: orange-mode <gaming|web|balanced|status>
+# Designed for Debian + systemd. Safe defaults, no destructive tweaks.
+
+MODE="${1:-status}"
+STATE_DIR="/var/lib/orange-linux"
+STATE_FILE="$STATE_DIR/current-mode"
+mkdir -p "$STATE_DIR"
+
+log() { printf '[orange-mode] %s\n' "$*"; }
+warn() { printf '[orange-mode] WARN: %s\n' "$*" >&2; }
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+write_state() {
+  printf '%s\n' "$1" > "$STATE_FILE"
+}
+
+current_mode() {
+  if [[ -f "$STATE_FILE" ]]; then
+    cat "$STATE_FILE"
+  else
+    echo "unknown"
+  fi
+}
+
+set_cpu_governor() {
+  local gov="$1"
+  local ok=0
+
+  if have cpupower; then
+    if cpupower frequency-set -g "$gov" >/dev/null 2>&1; then
+      return 0
+    fi
+  fi
+
+  # Fallback: sysfs
+  for p in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+    if [[ -w "$p" ]]; then
+      if echo "$gov" > "$p" 2>/dev/null; then
+        ok=1
+      fi
+    fi
+  done
+
+  if [[ "$ok" -eq 0 ]]; then
+    warn "Could not set governor to '$gov' (unsupported or unavailable)"
+    return 1
+  fi
+  return 0
+}
+
+ensure_service() {
+  local action="$1" svc="$2"
+  if ! have systemctl; then
+    return 0
+  fi
+  if ! systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk '{print $1}' | grep -Fxq "$svc"; then
+    return 0
+  fi
+  case "$action" in
+    enable)  systemctl enable --now "$svc" >/dev/null 2>&1 || warn "Failed to enable $svc" ;;
+    disable) systemctl disable --now "$svc" >/dev/null 2>&1 || warn "Failed to disable $svc" ;;
+    start)   systemctl start "$svc" >/dev/null 2>&1 || warn "Failed to start $svc" ;;
+    stop)    systemctl stop "$svc" >/dev/null 2>&1 || warn "Failed to stop $svc" ;;
+  esac
+}
+
+set_swappiness() {
+  local val="$1"
+  if [[ -w /proc/sys/vm/swappiness ]]; then
+    echo "$val" > /proc/sys/vm/swappiness 2>/dev/null || warn "Could not set swappiness"
+  fi
+}
+
+apply_common() {
+  # Safe common baseline for 4GB RAM + ZRAM systems.
+  set_swappiness 100
+  # Do not fight with power-profiles-daemon if present (optional, best-effort).
+  ensure_service stop power-profiles-daemon.service
+}
+
+mode_gaming() {
+  log "Applying GAMING mode (stable FPS focus)"
+  apply_common
+  # Performance governor can reduce stutter on weak CPUs, at cost of more heat/power.
+  if ! set_cpu_governor performance; then
+    set_cpu_governor schedutil || true
+  fi
+  # Best-effort: stop background update services if present.
+  ensure_service stop packagekit.service
+  ensure_service stop apt-daily.service
+  ensure_service stop apt-daily-upgrade.service
+  write_state gaming
+  log "Gaming mode applied. Tip: launch games with 'gamemoderun mangohud <command>' when appropriate."
+}
+
+mode_web() {
+  log "Applying WEB mode (smooth video/web browsing)"
+  apply_common
+  set_cpu_governor schedutil || set_cpu_governor ondemand || set_cpu_governor performance || true
+  ensure_service stop packagekit.service
+  write_state web
+  log "Web mode applied. Tip: prefer 720p on weak hardware and keep tabs/extensions minimal."
+}
+
+mode_balanced() {
+  log "Applying BALANCED mode"
+  apply_common
+  set_cpu_governor schedutil || set_cpu_governor ondemand || set_cpu_governor performance || true
+  ensure_service stop packagekit.service
+  write_state balanced
+  log "Balanced mode applied."
+}
+
+show_status() {
+  local mode gov swap
+  mode="$(current_mode)"
+  gov="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo 'n/a')"
+  swap="$(cat /proc/sys/vm/swappiness 2>/dev/null || echo 'n/a')"
+  echo "Mode: $mode"
+  echo "CPU governor: $gov"
+  echo "vm.swappiness: $swap"
+  if have systemctl; then
+    echo "ZRAM swap: $(systemctl is-active dev-zram0.swap 2>/dev/null || echo 'n/a')"
+    echo "cups.service: $(systemctl is-active cups.service 2>/dev/null || echo 'n/a')"
+    echo "cups.socket: $(systemctl is-active cups.socket 2>/dev/null || echo 'n/a')"
+  fi
+}
+
+case "$MODE" in
+  gaming) mode_gaming ;;
+  web) mode_web ;;
+  balanced) mode_balanced ;;
+  status) show_status ;;
+  *)
+    echo "Usage: orange-mode <gaming|web|balanced|status>" >&2
+    exit 2
+    ;;
+esac

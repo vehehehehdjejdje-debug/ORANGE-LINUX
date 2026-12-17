@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""
+Orange Control Center (lightweight GTK3 app)
+- Mode switching (Gaming/Web/Balanced) via pkexec orange-mode
+- System status (CPU/RAM/Temp/load)
+- ZRAM and service toggles for common services
+- Basic system checks and quick launchers
+
+Designed for low-resource Debian systems (X11/Fluxbox).
+No background daemon required.
+"""
+
+import os
+import subprocess
+import threading
+import time
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, GLib, Pango
+
+try:
+    import psutil
+except Exception:
+    psutil = None
+
+
+APP_TITLE = "Orange Control Center"
+
+
+def run_cmd(cmd, timeout=15):
+    try:
+        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+        return p.returncode, p.stdout.strip(), p.stderr.strip()
+    except Exception as e:
+        return 1, "", str(e)
+
+
+def sh(cmd, timeout=15):
+    return run_cmd(["bash", "-lc", cmd], timeout=timeout)
+
+
+def has_cmd(name):
+    return subprocess.call(["bash", "-lc", f"command -v {name} >/dev/null 2>&1"]) == 0
+
+
+class OrangeControlCenter(Gtk.Window):
+    def __init__(self):
+        super().__init__(title=APP_TITLE)
+        self.set_default_size(860, 560)
+        self.set_border_width(10)
+
+        self._stop = False
+        self.status_labels = {}
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.add(root)
+
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        root.pack_start(header, False, False, 0)
+
+        title = Gtk.Label()
+        title.set_markup("<span size='xx-large' weight='bold' foreground='#ff7a1a'>ORANGE</span> <span size='large'>Control Center</span>")
+        title.set_xalign(0)
+        header.pack_start(title, True, True, 0)
+
+        self.mode_label = Gtk.Label(label="Mode: ...")
+        self.mode_label.set_xalign(1)
+        header.pack_start(self.mode_label, False, False, 0)
+
+        notebook = Gtk.Notebook()
+        root.pack_start(notebook, True, True, 0)
+
+        notebook.append_page(self._build_dashboard_page(), Gtk.Label(label="Dashboard"))
+        notebook.append_page(self._build_modes_page(), Gtk.Label(label="Modes"))
+        notebook.append_page(self._build_services_page(), Gtk.Label(label="Services"))
+        notebook.append_page(self._build_tools_page(), Gtk.Label(label="Tools"))
+
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        root.pack_start(footer, False, False, 0)
+
+        self.status_text = Gtk.Label(label="Ready.")
+        self.status_text.set_xalign(0)
+        footer.pack_start(self.status_text, True, True, 0)
+
+        refresh_btn = Gtk.Button(label="Refresh")
+        refresh_btn.connect("clicked", lambda *_: self.refresh_all())
+        footer.pack_start(refresh_btn, False, False, 0)
+
+        quit_btn = Gtk.Button(label="Quit")
+        quit_btn.connect("clicked", lambda *_: self.close())
+        footer.pack_start(quit_btn, False, False, 0)
+
+        self.connect("destroy", self._on_destroy)
+        self.refresh_all()
+        threading.Thread(target=self._poll_loop, daemon=True).start()
+
+    def _on_destroy(self, *_):
+        self._stop = True
+        Gtk.main_quit()
+
+    def _build_dashboard_page(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_border_width(10)
+
+        grid = Gtk.Grid(column_spacing=12, row_spacing=8)
+        box.pack_start(grid, False, False, 0)
+
+        def add_row(row, label, key):
+            l = Gtk.Label(label=label + ":")
+            l.set_xalign(0)
+            v = Gtk.Label(label="...")
+            v.set_xalign(0)
+            v.set_selectable(True)
+            grid.attach(l, 0, row, 1, 1)
+            grid.attach(v, 1, row, 1, 1)
+            self.status_labels[key] = v
+
+        add_row(0, "CPU Usage", "cpu")
+        add_row(1, "CPU Governor", "gov")
+        add_row(2, "RAM Usage", "ram")
+        add_row(3, "Swap / ZRAM", "swap")
+        add_row(4, "Temperature", "temp")
+        add_row(5, "Load Average", "load")
+        add_row(6, "Session / Desktop", "session")
+        add_row(7, "Printing (CUPS)", "cups")
+
+        hint = Gtk.Label()
+        hint.set_xalign(0)
+        hint.set_line_wrap(True)
+        hint.set_markup(
+            "<b>Tips:</b> For low-end gaming, use <span foreground='#ff7a1a'>Gaming Mode</span>, close browser tabs, "
+            "and prefer stable FPS settings. For web video, use <span foreground='#ff7a1a'>Web Mode</span> and 720p on weak hardware."
+        )
+        box.pack_start(hint, False, False, 10)
+
+        quick = Gtk.Frame(label="Quick Actions")
+        qbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        qbox.set_border_width(8)
+        quick.add(qbox)
+        box.pack_start(quick, False, False, 0)
+
+        for text, cmd in [
+            ("Open Firefox", ["firefox-esr"]),
+            ("Open File Manager", ["pcmanfm"]),
+            ("Open Terminal", ["xfce4-terminal"]),
+            ("Task Manager (btop)", ["xfce4-terminal", "-e", "btop"]),
+        ]:
+            b = Gtk.Button(label=text)
+            b.connect("clicked", lambda _b, c=cmd: self.launch(c))
+            qbox.pack_start(b, False, False, 0)
+
+        return box
+
+    def _build_modes_page(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_border_width(10)
+
+        info = Gtk.Label(
+            label="Modes adjust safe system settings (CPU governor / swappiness / a few services). "
+                  "They do NOT overclock or disable security features."
+        )
+        info.set_xalign(0)
+        info.set_line_wrap(True)
+        box.pack_start(info, False, False, 0)
+
+        grid = Gtk.Grid(column_spacing=10, row_spacing=10)
+        box.pack_start(grid, False, False, 0)
+
+        gaming_desc = "Best for Sober/Roblox and native games. Prioritizes stable FPS (performance governor)."
+        web_desc = "Best for YouTube/WebGL/web apps. Balanced governor and smoother background behavior."
+        balanced_desc = "General desktop use. Good default for mixed tasks."
+
+        rows = [
+            ("Gaming Mode", gaming_desc, "gaming"),
+            ("Web Mode", web_desc, "web"),
+            ("Balanced Mode", balanced_desc, "balanced"),
+        ]
+
+        for i, (name, desc, mode) in enumerate(rows):
+            btn = Gtk.Button(label=f"Activate {name}")
+            btn.connect("clicked", lambda _b, m=mode: self.apply_mode(m))
+            grid.attach(btn, 0, i, 1, 1)
+
+            lbl = Gtk.Label(label=desc)
+            lbl.set_xalign(0)
+            lbl.set_line_wrap(True)
+            grid.attach(lbl, 1, i, 1, 1)
+
+        note = Gtk.Label()
+        note.set_xalign(0)
+        note.set_line_wrap(True)
+        note.set_markup(
+            "<b>Notes:</b>\n"
+            "â€¢ Gaming mode may use more power/heat because it prefers the <tt>performance</tt> CPU governor.\n"
+            "â€¢ If your hardware becomes unstable or too hot, switch back to Balanced.\n"
+            "â€¢ Roblox via Sober is recommended through Flatpak (see Tools tab)."
+        )
+        box.pack_start(note, False, False, 10)
+
+        return box
+
+    def _build_services_page(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_border_width(10)
+
+        info = Gtk.Label(label="Manage common services. CUPS is intended for on-demand use (socket/service can be started when needed).")
+        info.set_xalign(0)
+        info.set_line_wrap(True)
+        box.pack_start(info, False, False, 0)
+
+        self.service_rows = {}
+        grid = Gtk.Grid(column_spacing=10, row_spacing=8)
+        box.pack_start(grid, False, False, 0)
+
+        services = [
+            ("cups.service", "Printing service (CUPS)"),
+            ("cups.socket", "CUPS socket activation"),
+            ("avahi-daemon.service", "Network printer discovery (Avahi)"),
+            ("bluetooth.service", "Bluetooth"),
+        ]
+
+        for i, (svc, desc) in enumerate(services):
+            name = Gtk.Label(label=f"{svc}\n<small>{desc}</small>")
+            name.set_use_markup(True)
+            name.set_xalign(0)
+            status = Gtk.Label(label="...")
+            status.set_xalign(0)
+
+            btn_start = Gtk.Button(label="Start")
+            btn_stop = Gtk.Button(label="Stop")
+            btn_enable = Gtk.Button(label="Enable")
+            btn_disable = Gtk.Button(label="Disable")
+
+            btn_start.connect("clicked", lambda _b, s=svc: self.service_action("start", s))
+            btn_stop.connect("clicked", lambda _b, s=svc: self.service_action("stop", s))
+            btn_enable.connect("clicked", lambda _b, s=svc: self.service_action("enable", s))
+            btn_disable.connect("clicked", lambda _b, s=svc: self.service_action("disable", s))
+
+            grid.attach(name, 0, i, 1, 1)
+            grid.attach(status, 1, i, 1, 1)
+            grid.attach(btn_start, 2, i, 1, 1)
+            grid.attach(btn_stop, 3, i, 1, 1)
+            grid.attach(btn_enable, 4, i, 1, 1)
+            grid.attach(btn_disable, 5, i, 1, 1)
+
+            self.service_rows[svc] = status
+
+        zram_box = Gtk.Frame(label="ZRAM")
+        z = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        z.set_border_width(8)
+        zram_box.add(z)
+        box.pack_start(zram_box, False, False, 10)
+
+        self.zram_status = Gtk.Label(label="ZRAM status: ...")
+        self.zram_status.set_xalign(0)
+        z.pack_start(self.zram_status, True, True, 0)
+
+        for label, action in [("Apply ZRAM config now", "start"), ("Restart ZRAM setup", "restart")]:
+            b = Gtk.Button(label=label)
+            b.connect("clicked", lambda _b, a=action: self.zram_action(a))
+            z.pack_start(b, False, False, 0)
+
+        return box
+
+    def _build_tools_page(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_border_width(10)
+
+        sections = [
+            ("Gaming / Apps", [
+                ("Install Sober (Roblox) via Flatpak", self.install_sober_flatpak),
+                ("Install Steam (Flatpak)", self.install_steam_flatpak),
+                ("Run MangoHud GLX demo", lambda: self.launch(["bash", "-lc", "mangohud glxgears || mangohud glxinfo | head"])),
+                ("Open GameMode info (terminal)", lambda: self.launch(["xfce4-terminal", "-e", "bash -lc 'gamemoded -s; echo; read -p \"Press Enter...\"'"])),
+            ]),
+            ("Web / Browser", [
+                ("Open YouTube", lambda: self.launch(["firefox-esr", "https://www.youtube.com"])),
+                ("Open WebGL Aquarium test", lambda: self.launch(["firefox-esr", "https://webglsamples.org/aquarium/aquarium.html"])),
+                ("Show browser tips", lambda: self.launch(["xfce4-terminal", "-e", "bash -lc 'orange-browser-tips; echo; read -p \"Press Enter...\"'"])),
+            ]),
+            ("System / Maintenance", [
+                ("Run Orange Health Check", lambda: self.launch(["xfce4-terminal", "-e", "bash -lc 'orange-healthcheck; echo; read -p \"Press Enter...\"'"])),
+                ("Startup Apps Folder", lambda: self.launch(["pcmanfm", os.path.expanduser("~/.config/autostart")])),
+                ("Driver/Hardware Info", lambda: self.launch(["xfce4-terminal", "-e", "bash -lc 'lspci -nnk; echo; echo \"=== lsusb ===\"; lsusb; echo; read -p \"Press Enter...\"'"])),
+                ("Open Printers", lambda: self.launch(["system-config-printer"])),
+                ("Open Scanner", lambda: self.launch(["simple-scan"])),
+                ("Open GParted", lambda: self.pkexec_launch(["gparted"])),
+                ("Open Calamares Installer", lambda: self.pkexec_launch(["calamares"])),
+            ]),
+        ]
+
+        for title, items in sections:
+            frame = Gtk.Frame(label=title)
+            fb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            fb.set_border_width(8)
+            frame.add(fb)
+            box.pack_start(frame, False, False, 0)
+            for label, fn in items:
+                b = Gtk.Button(label=label)
+                b.connect("clicked", lambda _b, f=fn: f())
+                fb.pack_start(b, False, False, 0)
+
+        note = Gtk.Label()
+        note.set_xalign(0)
+        note.set_line_wrap(True)
+        note.set_markup(
+            "<b>Compatibility note:</b> Roblox support on Linux depends on Sober/Flatpak compatibility and anti-cheat/platform changes. "
+            "ORANGE LINUX provides the launcher/setup path, but cannot guarantee future upstream compatibility."
+        )
+        box.pack_start(note, False, False, 10)
+
+        return box
+
+    def set_status(self, msg):
+        self.status_text.set_text(msg)
+
+    def launch(self, cmd):
+        try:
+            subprocess.Popen(cmd)
+            self.set_status("Launched: " + " ".join(cmd))
+        except Exception as e:
+            self.message("Launch failed", str(e))
+
+    def pkexec_launch(self, cmd):
+        if not has_cmd("pkexec"):
+            self.message("Missing pkexec", "pkexec is not installed.")
+            return
+        self.launch(["pkexec"] + cmd)
+
+    def message(self, title, text, error=False):
+        dlg = Gtk.MessageDialog(transient_for=self, flags=0,
+                                message_type=Gtk.MessageType.ERROR if error else Gtk.MessageType.INFO,
+                                buttons=Gtk.ButtonsType.OK, text=title)
+        dlg.format_secondary_text(text)
+        dlg.run()
+        dlg.destroy()
+
+    def apply_mode(self, mode):
+        if not has_cmd("pkexec") or not has_cmd("orange-mode"):
+            self.message("Missing tools", "pkexec and/or orange-mode not found. Run from an installed/live ORANGE LINUX session.")
+            return
+        self.set_status(f"Applying {mode} mode...")
+        def work():
+            rc, out, err = run_cmd(["pkexec", "orange-mode", mode], timeout=60)
+            GLib.idle_add(self._after_mode, mode, rc, out, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _after_mode(self, mode, rc, out, err):
+        if rc == 0:
+            self.set_status(f"Mode applied: {mode}")
+            if out:
+                self.message("Mode changed", out)
+        else:
+            self.message("Mode change failed", err or out or "Unknown error", error=True)
+            self.set_status("Mode change failed.")
+        self.refresh_all()
+        return False
+
+    def service_action(self, action, service):
+        if not has_cmd("pkexec"):
+            self.message("Missing pkexec", "pkexec is not installed.")
+            return
+        # Map enable/disable to systemctl; keep it explicit.
+        cmd = ["pkexec", "systemctl", action, service]
+        self.set_status(f"{action} {service}...")
+        def work():
+            rc, out, err = run_cmd(cmd, timeout=60)
+            GLib.idle_add(self._after_service_action, action, service, rc, out, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _after_service_action(self, action, service, rc, out, err):
+        if rc == 0:
+            self.set_status(f"{action} {service}: OK")
+        else:
+            self.message("Service action failed", f"{service}\n\n{err or out}", error=True)
+            self.set_status(f"{action} {service}: failed")
+        self.refresh_services()
+        return False
+
+    def zram_action(self, action):
+        if not has_cmd("pkexec"):
+            self.message("Missing pkexec", "pkexec is not installed.")
+            return
+        # systemd-zram-setup@zram0.service is typical; also handle generic generator units.
+        svc = "systemd-zram-setup@zram0.service"
+        cmd = ["pkexec", "systemctl", action, svc]
+        self.set_status(f"ZRAM {action}...")
+        def work():
+            rc, out, err = run_cmd(cmd, timeout=60)
+            GLib.idle_add(self._after_zram_action, action, rc, out, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _after_zram_action(self, action, rc, out, err):
+        if rc == 0:
+            self.set_status(f"ZRAM {action}: OK")
+        else:
+            self.message("ZRAM action failed", err or out or "Unknown error", error=True)
+            self.set_status(f"ZRAM {action}: failed")
+        self.refresh_all()
+        return False
+
+    def install_sober_flatpak(self):
+        # Best-effort helper with user confirmation in terminal.
+        cmd = [
+            "xfce4-terminal", "-e",
+            "bash -lc 'set -e; "
+            "echo \"ORANGE LINUX - Sober (Roblox) Flatpak setup\"; echo; "
+            "if ! command -v flatpak >/dev/null 2>&1; then echo \"flatpak not installed\"; exit 1; fi; "
+            "echo \"Adding Flathub (user) if missing...\"; "
+            "flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo; "
+            "echo; echo \"Installing Sober (org.vinegarhq.Sober)...\"; "
+            "flatpak install -y --user flathub org.vinegarhq.Sober; "
+            "echo; echo \"Done. You can launch from menu: Gaming -> Sober / Roblox (Flatpak)\"; "
+            "echo; read -p \"Press Enter to close...\"'"
+        ]
+        self.launch(cmd)
+
+    def install_steam_flatpak(self):
+        cmd = [
+            "xfce4-terminal", "-e",
+            "bash -lc 'set -e; "
+            "echo \"ORANGE LINUX - Steam Flatpak setup\"; echo; "
+            "if ! command -v flatpak >/dev/null 2>&1; then echo \"flatpak not installed\"; exit 1; fi; "
+            "flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo; "
+            "flatpak install -y --user flathub com.valvesoftware.Steam; "
+            "echo; echo \"Done.\"; read -p \"Press Enter to close...\"'"
+        ]
+        self.launch(cmd)
+
+    def refresh_all(self):
+        self.refresh_dashboard()
+        self.refresh_services()
+
+    def refresh_dashboard(self):
+        # CPU
+        if psutil:
+            cpu = psutil.cpu_percent(interval=0.1)
+            mem = psutil.virtual_memory()
+            load = " ".join(f"{x:.2f}" for x in os.getloadavg()) if hasattr(os, "getloadavg") else "n/a"
+            self.status_labels["cpu"].set_text(f"{cpu:.0f}%")
+            self.status_labels["ram"].set_text(f"{mem.used/1024**3:.2f} / {mem.total/1024**3:.2f} GiB ({mem.percent:.0f}%)")
+            self.status_labels["load"].set_text(load)
+        else:
+            rc, out, _ = sh("top -bn1 | grep 'Cpu(s)' | head -n1")
+            self.status_labels["cpu"].set_text(out if out else "n/a")
+            rc, out, _ = sh("free -h | awk '/Mem:/ {print $3\" / \"$2}'")
+            self.status_labels["ram"].set_text(out if out else "n/a")
+            rc, out, _ = sh("uptime | sed 's/.*load average: //'")
+            self.status_labels["load"].set_text(out if out else "n/a")
+
+        rc, out, _ = sh("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo n/a")
+        self.status_labels["gov"].set_text(out or "n/a")
+
+        rc, out, _ = sh("swapon --show --noheadings 2>/dev/null | awk '{print $1\" (\"$3\"/\"$4\")\"}' | paste -sd ', ' -")
+        self.status_labels["swap"].set_text(out or "No swap active")
+
+        rc, out, _ = sh("awk '{printf \"%.1f C\", $1/1000}' /sys/class/thermal/thermal_zone0/temp 2>/dev/null || sensors 2>/dev/null | awk '/Package id 0:|Tctl:|temp1:/ {print; exit}'")
+        self.status_labels["temp"].set_text(out or "n/a")
+
+        rc, out, _ = sh("echo \"${XDG_CURRENT_DESKTOP:-unknown} / ${DESKTOP_SESSION:-unknown}\"")
+        self.status_labels["session"].set_text(out or "n/a")
+
+        rc, out, _ = sh("systemctl is-active cups.service 2>/dev/null || echo inactive")
+        rc2, out2, _ = sh("systemctl is-enabled cups.service 2>/dev/null || echo disabled")
+        self.status_labels["cups"].set_text(f"{out} ({out2})")
+
+        rc, out, _ = sh("orange-mode status 2>/dev/null | awk -F': ' '/Mode:/ {print $2; exit}'")
+        self.mode_label.set_text(f"Mode: {out or 'unknown'}")
+
+    def refresh_services(self):
+        for svc, label in getattr(self, 'service_rows', {}).items():
+            rc, out, _ = sh(f"systemctl is-active {svc} 2>/dev/null || echo inactive")
+            rc2, out2, _ = sh(f"systemctl is-enabled {svc} 2>/dev/null || echo disabled")
+            label.set_text(f"{out} / {out2}")
+
+        rc, out, _ = sh("swapon --show --noheadings 2>/dev/null | awk '$1 ~ /zram/ {found=1} END{if(found) print \"active\"; else print \"not active\"}'")
+        if not out:
+            out = "unknown"
+        self.zram_status.set_text(f"ZRAM: {out}")
+
+    def _poll_loop(self):
+        while not self._stop:
+            time.sleep(3)
+            GLib.idle_add(self.refresh_dashboard)
+            GLib.idle_add(self.refresh_services)
+
+
+def main():
+    win = OrangeControlCenter()
+    win.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

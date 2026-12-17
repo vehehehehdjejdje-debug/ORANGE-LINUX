@@ -1,0 +1,36 @@
+#!/bin/sh
+set -e
+
+echo "[orange-linux] Post-install Calamares helper setup..."
+
+# Ensure Calamares desktop entry is visible in menus (package usually provides it)
+# Add a helper script for post-install recommendations.
+cat > /usr/local/bin/orange-postinstall <<'SCRIPT'
+#!/usr/bin/env bash
+set -euo pipefail
+cat <<'EOF'
+ORANGE LINUX post-install tips
+
+1) Update system:
+   sudo apt update && sudo apt full-upgrade
+
+2) Enable Flathub (user):
+   flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+3) Install Sober (Roblox) via Flatpak:
+   flatpak install --user flathub org.vinegarhq.Sober
+
+4) Install Steam (optional):
+   flatpak install --user flathub com.valvesoftware.Steam
+
+5) For 32-bit Windows games/Wine prefixes on some titles, enable i386 multiarch:
+   sudo dpkg --add-architecture i386 && sudo apt update
+   sudo apt install wine32:i386 libgl1:i386 mesa-vulkan-drivers:i386
+
+6) Printing/Scanning:
+   Open Orange Control Center -> Services and start CUPS only when needed.
+EOF
+SCRIPT
+chmod 0755 /usr/local/bin/orange-postinstall
+
+echo "[orange-linux] Calamares helper setup done."

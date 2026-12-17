@@ -1,0 +1,50 @@
+#!/bin/sh
+set -e
+
+echo "[orange-linux] Generating wallpaper PNG fallback..."
+
+mkdir -p /usr/share/orange-linux
+
+# Prefer ImageMagick if available.
+if command -v convert >/dev/null 2>&1; then
+  convert -size 1920x1080 gradient:'#1a1a1a-#2a170d' \
+    -fill '#111111' -draw 'rectangle 0,980 1920,1080' \
+    -fill '#ff7a1a' -draw 'rectangle 0,976 1920,980' \
+    -stroke '#ff7a1a' -strokewidth 4 -fill none \
+    -draw 'circle 1560,540 1770,540' \
+    -stroke '#cc5f12' -strokewidth 2 -fill none \
+    -draw 'circle 1560,540 1710,540' \
+    -pointsize 96 -font DejaVu-Sans-Bold -fill '#ff7a1a' -annotate +140+500 'ORANGE LINUX' \
+    -pointsize 30 -font DejaVu-Sans -fill '#e6e6e6' -annotate +146+575 'Debian Gaming & Web OS for Low-End PCs' \
+    /usr/share/orange-linux/wallpaper-orange.png 2>/dev/null || true
+fi
+
+# Fast fallback: simple gradient PNG via python3 (row-based).
+if [ ! -s /usr/share/orange-linux/wallpaper-orange.png ] && command -v python3 >/dev/null 2>&1; then
+  python3 - <<'PY'
+import zlib, struct
+w,h=1920,1080
+raw=bytearray()
+for y in range(h):
+    t=y/(h-1)
+    r=int(20+10*t); g=int(18+5*t); b=int(14+3*t)
+    if 976 <= y <= 980:
+        r,g,b=255,122,26
+    elif y >= 981:
+        r,g,b=17,17,17
+    raw.append(0)
+    raw.extend(bytes((r,g,b))*w)
+def chunk(t,data):
+    return struct.pack('>I',len(data))+t+data+struct.pack('>I',zlib.crc32(t+data)&0xffffffff)
+png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(bytes(raw),6))+chunk(b'IEND',b'')
+open('/usr/share/orange-linux/wallpaper-orange.png','wb').write(png)
+print('png generated')
+PY
+fi
+
+# Copy to skel
+mkdir -p /etc/skel/.local/share/orange-linux
+cp /usr/share/orange-linux/wallpaper-orange.png /etc/skel/.local/share/orange-linux/ 2>/dev/null || true
+cp /usr/share/orange-linux/wallpaper-orange.svg /etc/skel/.local/share/orange-linux/ 2>/dev/null || true
+
+echo "[orange-linux] Wallpaper ready."

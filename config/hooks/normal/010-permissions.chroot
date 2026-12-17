@@ -1,0 +1,26 @@
+#!/bin/sh
+set -e
+
+echo "[orange-linux] Setting permissions..."
+
+# Make custom scripts executable
+chmod 0755 /usr/local/bin/orange-mode || true
+chmod 0755 /usr/local/bin/orange-gamemode-run || true
+chmod 0755 /usr/local/bin/orange-healthcheck || true
+chmod 0755 /usr/local/bin/orange-browser-tips || true
+chmod 0755 /usr/local/bin/orange-browser || true
+chmod 0755 /usr/local/bin/orange-control-center || true
+chmod 0755 /usr/local/bin/orange-postinstall || true
+
+# Ensure Fluxbox startup scripts are executable in skel
+chmod 0755 /etc/skel/.fluxbox/startup || true
+
+# Ensure desktop entries are readable
+chmod 0644 /usr/share/applications/orange-control-center.desktop || true
+chmod 0644 /usr/share/applications/orange-install.desktop || true
+if [ -d /etc/skel/Desktop ]; then
+  chmod 0755 /etc/skel/Desktop || true
+  chmod 0755 /etc/skel/Desktop/*.desktop || true
+fi
+
+echo "[orange-linux] Permissions done."

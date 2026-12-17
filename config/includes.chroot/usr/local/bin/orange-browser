@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Launch Firefox ESR with a light, safe wrapper (no profile modification).
+exec firefox-esr "$@"

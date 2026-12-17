@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Check system status for ORANGE LINUX (read-only checks)
+printf '=== ORANGE LINUX Health Check ===\n'
+printf 'Date: %s\n' "$(date -Is 2>/dev/null || date)"
+printf '\n[OS]\n'
+if [[ -f /etc/os-release ]]; then cat /etc/os-release; fi
+printf '\n[CPU]\n'
+lscpu | sed -n '1,20p' 2>/dev/null || true
+printf '\n[Memory]\n'
+free -h 2>/dev/null || true
+printf '\n[Swap/ZRAM]\n'
+swapon --show 2>/dev/null || true
+printf '\n[GPU/Drivers]\n'
+lspci -nnk | grep -A3 -E 'VGA|3D|Display' 2>/dev/null || true
+printf '\n[VA-API]\n'
+vainfo 2>/dev/null | sed -n '1,40p' || echo 'vainfo not available or no VA-API device'
+printf '\n[Services]\n'
+systemctl is-enabled cups.service 2>/dev/null && echo "cups.service enabled" || echo "cups.service not enabled (OK for on-demand)"
+systemctl is-active cups.service 2>/dev/null && echo "cups.service active" || echo "cups.service inactive"
+systemctl is-active avahi-daemon.service 2>/dev/null && echo "avahi-daemon active" || echo "avahi-daemon inactive"
+printf '\n[Modes]\n'
+if command -v orange-mode >/dev/null 2>&1; then orange-mode status || true; fi

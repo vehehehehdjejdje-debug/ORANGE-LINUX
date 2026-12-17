@@ -1,0 +1,30 @@
+# Build outputs
+*.iso
+*.img
+*.hybrid.iso
+*.bin
+*.zsync
+*.contents
+*.files
+*.packages
+*.packages.live
+*.live
+*.lock
+*.log
+*.manifest
+*.sha256sum
+*.md5sum
+binary/
+cache/
+chroot/
+.chroot/
+.tmp/
+live-image-*
+auto/config.log
+auto/config.status
+
+# Local editor/OS files
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

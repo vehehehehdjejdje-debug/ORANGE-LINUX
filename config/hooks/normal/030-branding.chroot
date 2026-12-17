@@ -1,0 +1,52 @@
+#!/bin/sh
+set -e
+
+echo "[orange-linux] Branding and desktop defaults..."
+
+# Set a friendly os-release branding while preserving Debian ID for compatibility.
+if [ -f /etc/os-release ]; then
+  cp /etc/os-release /etc/os-release.bak.orange || true
+  sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="ORANGE LINUX (Debian 13)"/' /etc/os-release || true
+  sed -i 's/^NAME=.*/NAME="ORANGE LINUX"/' /etc/os-release || true
+  sed -i 's/^VERSION=.*/VERSION="1.0 (Debian 13 trixie)"/' /etc/os-release || true
+  if ! grep -q '^ID_LIKE=' /etc/os-release; then echo 'ID_LIKE=debian' >> /etc/os-release; fi
+  if ! grep -q '^HOME_URL=' /etc/os-release; then echo 'HOME_URL="https://www.debian.org/"' >> /etc/os-release; fi
+  if ! grep -q '^VARIANT=' /etc/os-release; then echo 'VARIANT="Gaming/Web Lightweight"' >> /etc/os-release; fi
+  if ! grep -q '^VARIANT_ID=' /etc/os-release; then echo 'VARIANT_ID=orange-gaming-web' >> /etc/os-release; fi
+fi
+
+# Default session hint for accountsservice (harmless if unused)
+mkdir -p /var/lib/AccountsService/users || true
+
+# Create desktop shortcuts in skel
+mkdir -p /etc/skel/Desktop
+cat > /etc/skel/Desktop/orange-install.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Install ORANGE LINUX
+Comment=Install ORANGE LINUX to disk
+Exec=pkexec calamares
+Icon=system-software-install
+Terminal=false
+Categories=System;
+EOF
+chmod +x /etc/skel/Desktop/orange-install.desktop || true
+
+cat > /etc/skel/Desktop/orange-control-center.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Orange Control Center
+Comment=Manage gaming/web modes and system settings
+Exec=orange-control-center
+Icon=preferences-system
+Terminal=false
+Categories=Settings;System;
+EOF
+chmod +x /etc/skel/Desktop/orange-control-center.desktop || true
+
+# Default MIME helpers / browser (best effort)
+if command -v xdg-mime >/dev/null 2>&1; then
+  xdg-mime default firefox-esr.desktop text/html x-scheme-handler/http x-scheme-handler/https || true
+fi
+
+echo "[orange-linux] Branding done."

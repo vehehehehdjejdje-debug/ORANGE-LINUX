@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install ORANGE LINUX
+Comment=Install ORANGE LINUX to your SSD
+Exec=pkexec calamares
+Icon=system-software-install
+Terminal=false
+Categories=System;

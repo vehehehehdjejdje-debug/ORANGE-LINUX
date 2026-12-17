@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#141414"/>
+      <stop offset="100%" stop-color="#1f1208"/>
+    </linearGradient>
+  </defs>
+  <rect width="1920" height="1080" fill="url(#bg)"/>
+  <rect x="0" y="980" width="1920" height="100" fill="#111111"/>
+  <rect x="0" y="976" width="1920" height="4" fill="#ff7a1a"/>
+  <circle cx="1560" cy="540" r="210" fill="none" stroke="#ff7a1a" stroke-width="10" opacity="0.25"/>
+  <circle cx="1560" cy="540" r="150" fill="none" stroke="#ff7a1a" stroke-width="6" opacity="0.18"/>
+  <text x="140" y="500" font-family="DejaVu Sans, Arial, sans-serif" font-size="112" font-weight="700" fill="#ff7a1a">ORANGE LINUX</text>
+  <text x="146" y="575" font-family="DejaVu Sans, Arial, sans-serif" font-size="34" fill="#e6e6e6">Debian Gaming &amp; Web OS for Low-End PCs</text>
+  <text x="146" y="630" font-family="DejaVu Sans, Arial, sans-serif" font-size="24" fill="#bbbbbb">Fast. Light. Stable. Built on Debian Stable.</text>
+</svg>

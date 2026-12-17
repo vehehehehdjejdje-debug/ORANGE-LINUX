@@ -1,0 +1,12 @@
+# Printing (CUPS) and scanning
+cups
+cups-client
+cups-filters
+printer-driver-cups-pdf
+system-config-printer
+sane-utils
+simple-scan
+avahi-daemon
+
+# Note: Additional vendor printer drivers should be installed on-demand by the user
+# to keep the ISO small and avoid unnecessary background services/packages.

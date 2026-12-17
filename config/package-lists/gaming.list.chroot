@@ -1,0 +1,26 @@
+# Gaming stack (Debian repos, amd64)
+gamemode
+mangohud
+wine
+wine64
+winetricks
+
+# Vulkan/OpenGL support (Intel focused + general)
+mesa-vulkan-drivers
+vulkan-tools
+libvulkan1
+mesa-utils
+
+# VA-API / media acceleration helpers (useful for browser/video/web gaming)
+libva2
+libva-drm2
+libva-x11-2
+
+# Controller/input support
+joystick
+
+# Notes:
+# - 32-bit Wine (wine32) and i386 Vulkan/GL libs require enabling i386 multiarch after install.
+#   ORANGE LINUX keeps the base ISO amd64-only for stability/size.
+# - Gamescope/Proton-GE/Steam can be installed via Flatpak or Debian repos as needed.
+# - Roblox is supported via Sober (Flatpak) when available/compatible.

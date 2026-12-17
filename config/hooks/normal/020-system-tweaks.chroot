@@ -1,0 +1,38 @@
+#!/bin/sh
+set -e
+
+echo "[orange-linux] Applying system tweaks..."
+
+# ZRAM: systemd-zram-generator reads config; no service enable needed beyond generator.
+# Ensure sysctl config is present (shipped via includes.chroot).
+
+# Disable CUPS service by default (on-demand use). Keep socket available if present.
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl disable cups.service >/dev/null 2>&1 || true
+  systemctl disable cups-browsed.service >/dev/null 2>&1 || true
+  # Keep socket enabled so printing tools can activate CUPS when needed.
+  systemctl enable cups.socket >/dev/null 2>&1 || true
+
+  # Avahi is useful for network printer discovery; keep it enabled but it is lightweight.
+  # Users can disable it in Orange Control Center if desired.
+  systemctl enable avahi-daemon.service >/dev/null 2>&1 || true
+
+  # Bluetooth is useful on some machines but not required; leave disabled by default to save RAM.
+  systemctl disable bluetooth.service >/dev/null 2>&1 || true
+
+  # Do not run heavy packagekit by default on a lightweight system.
+  systemctl disable packagekit.service >/dev/null 2>&1 || true
+
+  # Ensure NetworkManager is enabled.
+  systemctl enable NetworkManager.service >/dev/null 2>&1 || true
+
+  # SSD maintenance (safe): periodic TRIM
+  systemctl enable fstrim.timer >/dev/null 2>&1 || true
+fi
+
+# Set default target to graphical
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl set-default graphical.target >/dev/null 2>&1 || true
+fi
+
+echo "[orange-linux] System tweaks done."

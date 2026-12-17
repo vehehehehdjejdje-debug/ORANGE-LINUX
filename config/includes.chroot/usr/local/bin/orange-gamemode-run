@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Helper wrapper for launching games/apps with GameMode + MangoHud safely.
+# Usage: orange-gamemode-run <command> [args...]
+# Environment:
+#   ORANGE_NO_MANGOHUD=1  disable MangoHud
+#   ORANGE_NO_GAMEMODE=1  disable GameMode
+#   ORANGE_MANGOHUD_CONFIG=... path to config (optional)
+
+if [[ $# -lt 1 ]]; then
+  echo "Usage: orange-gamemode-run <command> [args...]" >&2
+  exit 2
+fi
+
+cmd=("$@")
+prefix=()
+
+if [[ "${ORANGE_NO_GAMEMODE:-0}" != "1" ]] && command -v gamemoderun >/dev/null 2>&1; then
+  prefix+=(gamemoderun)
+fi
+
+if [[ "${ORANGE_NO_MANGOHUD:-0}" != "1" ]] && command -v mangohud >/dev/null 2>&1; then
+  prefix+=(mangohud)
+fi
+
+exec "${prefix[@]}" "${cmd[@]}"
